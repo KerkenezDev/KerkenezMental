@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <AssemblyName>KerkenezMental.App</AssemblyName>
+    <RootNamespace>KerkenezMental.UI</RootNamespace>
+    <ApplicationIcon>..\..\assets\KerkenezMental.ico</ApplicationIcon>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\assets\KerkenezMental.ico" Link="Assets\KerkenezMental.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KerkenezMental.Core\KerkenezMental.Core.csproj" />
+    <ProjectReference Include="..\KerkenezMental.Crypto\KerkenezMental.Crypto.csproj" />
+    <ProjectReference Include="..\KerkenezMental.Storage\KerkenezMental.Storage.csproj" />
+    <ProjectReference Include="..\KerkenezMental.Evaluation\KerkenezMental.Evaluation.csproj" />
+  </ItemGroup>
+</Project>

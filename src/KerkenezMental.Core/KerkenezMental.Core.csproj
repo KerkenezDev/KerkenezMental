@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\grammars\mental-eval.v1.gbnf" LogicalName="KerkenezMental.Core.Assets.grammars.mental-eval.v1.gbnf" />
+    <EmbeddedResource Include="Assets\prompts\mental_eval.system.txt" LogicalName="KerkenezMental.Core.Assets.prompts.mental_eval.system.txt" />
+  </ItemGroup>
+</Project>

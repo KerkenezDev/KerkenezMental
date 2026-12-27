@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build unified native KerkenezMental.exe
+        shell: pwsh
+        run: |
+          cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build native/build --config Release
+          New-Item -ItemType Directory -Force -Path native/build/bin | Out-Null
+          if (Test-Path native/build/bin/Release/KerkenezMental.exe) {
+            Copy-Item native/build/bin/Release/KerkenezMental.exe native/build/bin/ -Force
+          }
+
+      - name: Build & test .NET solution
+        shell: pwsh
+        run: |
+          dotnet build KerkenezMental.sln -c Release
+          dotnet test KerkenezMental.sln -c Release --no-build --filter "FullyQualifiedName!~NativeQuickCaptureTests" --verbosity normal
+          dotnet test KerkenezMental.sln -c Release --no-build --filter "FullyQualifiedName~NativeQuickCaptureTests" --verbosity normal

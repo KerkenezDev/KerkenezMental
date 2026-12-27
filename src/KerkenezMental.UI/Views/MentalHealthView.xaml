@@ -1,0 +1,170 @@
+<UserControl x:Class="KerkenezMental.UI.Views.MentalHealthView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="28,24,24,20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="272" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Center Stage: Anti-Rumination Distraction-Free Writing Canvas (Zero Past-Rants Feed) -->
+        <Grid Grid.Column="0" Margin="0,0,28,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock x:Name="TxtPrompt"
+                       Grid.Row="0"
+                       FontSize="{StaticResource MentalFontTitle}"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource MentalTextPrimaryBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,8,0,18" />
+
+            <!-- Calm Writing Canvas (IsUndoEnabled=False prevents undo-stack draft retention) -->
+            <Border x:Name="CanvasCard"
+                    Grid.Row="1"
+                    Background="{StaticResource MentalSurfaceInputBrush}"
+                    BorderBrush="{StaticResource MentalBorderHairlineBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource MentalRadiusLarge}"
+                    Padding="18"
+                    MaxHeight="400"
+                    VerticalAlignment="Stretch">
+                <TextBox x:Name="TxtEntry"
+                         IsUndoEnabled="False"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="{StaticResource MentalTextPrimaryBrush}"
+                         CaretBrush="{StaticResource MentalTextPrimaryBrush}"
+                         FontSize="{StaticResource MentalFontCanvas}"
+                         KeyDown="TxtEntry_KeyDown" />
+            </Border>
+
+            <!-- Submit Row -->
+            <Grid Grid.Row="2" Margin="0,14,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtHint"
+                               FontSize="{StaticResource MentalFontCaption}"
+                               Foreground="{StaticResource MentalTextMutedBrush}" />
+                    <TextBlock x:Name="TxtSealedWhisper"
+                               Visibility="Collapsed"
+                               FontSize="{StaticResource MentalFontCaption}"
+                               Foreground="{StaticResource MentalSuccessBrush}"
+                               Margin="0,3,0,0" />
+                </StackPanel>
+                <Button x:Name="BtnSubmit"
+                        Grid.Column="1"
+                        Style="{StaticResource MentalPrimaryButtonStyle}"
+                        Padding="22,10"
+                        Click="BtnSubmit_Click" />
+            </Grid>
+
+            <!-- Quiet Status Whisper -->
+            <Border Grid.Row="3" Margin="0,18,0,0" Padding="0,6">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtQueueWhisper"
+                               FontSize="{StaticResource MentalFontCaption}"
+                               Foreground="{StaticResource MentalTextMutedBrush}"
+                               VerticalAlignment="Center" />
+                    <Button x:Name="BtnUnlockWhisper"
+                            Visibility="Collapsed"
+                            Style="{StaticResource MentalGhostButtonStyle}"
+                            Margin="10,0,0,0"
+                            Padding="10,3"
+                            FontSize="{StaticResource MentalFontCaption}"
+                            Click="BtnUnlockWhisper_Click" />
+                    <TextBlock x:Name="TxtEvalProgress"
+                               Visibility="Collapsed"
+                               Margin="12,0,0,0"
+                               FontSize="{StaticResource MentalFontCaption}"
+                               Foreground="{StaticResource MentalAccentHoverBrush}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Right Contextual Zone (Softly Integrated, Not a Rigid Wall) -->
+        <StackPanel Grid.Column="1" Margin="0,8,0,0">
+            <!-- Reflect Action Dropdown -->
+            <Grid>
+                <Button x:Name="BtnReflect"
+                        Style="{StaticResource MentalPrimaryButtonStyle}"
+                        HorizontalAlignment="Stretch"
+                        Padding="16,11"
+                        Click="BtnReflect_Click">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <TextBlock x:Name="TxtReflectBtn" VerticalAlignment="Center" FontWeight="SemiBold" />
+                        <TextBlock Text="  &#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <Popup x:Name="ReflectPopup"
+                       PlacementTarget="{Binding ElementName=BtnReflect}"
+                       Placement="Bottom"
+                       StaysOpen="False"
+                       AllowsTransparency="True"
+                       PopupAnimation="Fade">
+                    <Border Background="{StaticResource MentalSurfacePopupBrush}"
+                            BorderBrush="{StaticResource MentalBorderStrongBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource MentalRadiusMedium}"
+                            Padding="6"
+                            MinWidth="260"
+                            Margin="0,6,0,0">
+                        <StackPanel x:Name="ReflectMenuItems" />
+                    </Border>
+                </Popup>
+            </Grid>
+
+            <TextBlock x:Name="TxtLastReflection"
+                       HorizontalAlignment="Center"
+                       Margin="0,8,0,22"
+                       FontSize="{StaticResource MentalFontCaption}"
+                       Foreground="{StaticResource MentalTextMutedBrush}" />
+
+            <!-- Optional 30-Day Abstract Rhythm Strip -->
+            <Border x:Name="RhythmCard" Style="{StaticResource MentalCardStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock x:Name="TxtRhythmTitle"
+                               FontSize="{StaticResource MentalFontCaption}"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource MentalTextSecondaryBrush}"
+                               Margin="0,0,0,10" />
+                    <WrapPanel x:Name="RhythmDotsPanel" />
+                    <TextBlock x:Name="TxtRhythmEmpty"
+                               Visibility="Collapsed"
+                               FontSize="{StaticResource MentalFontCaption}"
+                               Foreground="{StaticResource MentalTextMutedBrush}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- Optional Latest Reflection Takeaway Card -->
+            <Border x:Name="TakeawayCard" Style="{StaticResource MentalCardStyle}">
+                <StackPanel>
+                    <TextBlock x:Name="TxtTakeawayTitle"
+                               FontSize="{StaticResource MentalFontCaption}"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource MentalTextSecondaryBrush}"
+                               Margin="0,0,0,8" />
+                    <TextBlock x:Name="TxtTakeawayBody"
+                               FontSize="{StaticResource MentalFontBody}"
+                               Foreground="{StaticResource MentalTextPrimaryBrush}"
+                               TextWrapping="Wrap"
+                               LineHeight="20" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Grid>
+</UserControl>

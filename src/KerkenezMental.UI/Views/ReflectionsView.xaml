@@ -1,0 +1,171 @@
+<UserControl x:Class="KerkenezMental.UI.Views.ReflectionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock x:Name="TxtTitle"
+                       FontSize="{StaticResource MentalFontTitle}"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource MentalTextPrimaryBrush}"
+                       VerticalAlignment="Center" />
+            <Button x:Name="BtnImport"
+                    Style="{StaticResource MentalGhostButtonStyle}"
+                    HorizontalAlignment="Right"
+                    Click="BtnImport_Click" />
+        </Grid>
+
+        <!-- Locked State Banner (OpSec + LockReflections) -->
+        <Border x:Name="LockedPanel"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                Style="{StaticResource MentalCardStyle}"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Padding="28">
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock x:Name="TxtLockedMessage"
+                           FontSize="{StaticResource MentalFontBody}"
+                           Foreground="{StaticResource MentalTextSecondaryBrush}"
+                           Margin="0,0,0,14" />
+                <Button x:Name="BtnUnlock"
+                        Style="{StaticResource MentalPrimaryButtonStyle}"
+                        HorizontalAlignment="Center"
+                        Click="BtnUnlock_Click" />
+            </StackPanel>
+        </Border>
+
+        <!-- Unlocked Archive Split View -->
+        <Grid x:Name="ContentGrid" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Chronological List -->
+            <Border Grid.Column="0" Style="{StaticResource MentalCardStyle}" Padding="8" Margin="0,0,16,0">
+                <Grid>
+                    <ListBox x:Name="LstReflections"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Foreground="{StaticResource MentalTextPrimaryBrush}"
+                             SelectionChanged="LstReflections_SelectionChanged" />
+                    <TextBlock x:Name="TxtEmpty"
+                               Visibility="Collapsed"
+                               TextWrapping="Wrap"
+                               Margin="10"
+                               FontSize="{StaticResource MentalFontCaption}"
+                               Foreground="{StaticResource MentalTextMutedBrush}" />
+                </Grid>
+            </Border>
+
+            <!-- Reader + Pinned Takeaway + Anchored Follow-Up -->
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ReaderPanel" Visibility="Collapsed">
+                    <Grid Margin="0,0,0,12">
+                        <TextBlock x:Name="TxtReaderMeta"
+                                   FontSize="{StaticResource MentalFontCaption}"
+                                   Foreground="{StaticResource MentalTextMutedBrush}"
+                                   VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="BtnExportMd"
+                                    Style="{StaticResource MentalGhostButtonStyle}"
+                                    Padding="10,5"
+                                    Margin="0,0,6,0"
+                                    Click="BtnExportMd_Click" />
+                            <Button x:Name="BtnDelete"
+                                    Style="{StaticResource MentalGhostButtonStyle}"
+                                    Padding="10,5"
+                                    Foreground="{StaticResource MentalDangerBrush}"
+                                    Click="BtnDelete_Click" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Editable Pinned Takeaway -->
+                    <Border Style="{StaticResource MentalCardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock x:Name="TxtTakeawayLabel"
+                                       FontSize="{StaticResource MentalFontCaption}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource MentalTextSecondaryBrush}"
+                                       Margin="0,0,0,6" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtTakeaway"
+                                         Grid.Column="0"
+                                         Style="{StaticResource MentalTextBoxStyle}"
+                                         TextWrapping="Wrap" />
+                                <Button x:Name="BtnSaveTakeaway"
+                                        Grid.Column="1"
+                                        Style="{StaticResource MentalGhostButtonStyle}"
+                                        Margin="8,0,0,0"
+                                        Click="BtnSaveTakeaway_Click" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Reflection Markdown Body -->
+                    <Border Style="{StaticResource MentalCardStyle}" Margin="0,0,0,12">
+                        <TextBox x:Name="TxtBody"
+                                 IsReadOnly="True"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{StaticResource MentalTextPrimaryBrush}"
+                                 FontSize="{StaticResource MentalFontBody}"
+                                 TextWrapping="Wrap" />
+                    </Border>
+
+                    <!-- Collapsible Anchored Follow-Up Q&A -->
+                    <Expander x:Name="FollowUpExpander"
+                              Foreground="{StaticResource MentalTextSecondaryBrush}"
+                              Margin="0,0,0,12">
+                        <Border Style="{StaticResource MentalCardStyle}" Margin="0,8,0,0">
+                            <StackPanel>
+                                <TextBlock x:Name="TxtFollowUpThread"
+                                           FontSize="{StaticResource MentalFontCaption}"
+                                           Foreground="{StaticResource MentalTextPrimaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,10" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtFollowUpInput"
+                                             Grid.Column="0"
+                                             Style="{StaticResource MentalTextBoxStyle}" />
+                                    <Button x:Name="BtnFollowUpSend"
+                                            Grid.Column="1"
+                                            Style="{StaticResource MentalPrimaryButtonStyle}"
+                                            Margin="8,0,0,0"
+                                            Click="BtnFollowUpSend_Click" />
+                                </Grid>
+                                <TextBlock x:Name="TxtFollowUpStatus"
+                                           Margin="0,6,0,0"
+                                           FontSize="{StaticResource MentalFontCaption}"
+                                           Foreground="{StaticResource MentalTextMutedBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Subtle Non-Clinical Support Footer -->
+        <TextBlock x:Name="TxtSupportFooter"
+                   Grid.Row="2"
+                   Margin="0,12,0,0"
+                   FontSize="{StaticResource MentalFontCaption}"
+                   Foreground="{StaticResource MentalTextMutedBrush}"
+                   TextWrapping="Wrap" />
+    </Grid>
+</UserControl>
