@@ -66,10 +66,21 @@ jobs:
           Copy-Item docs/*.md release_stage/docs/ -Force
           Copy-Item LICENSE, README.md release_stage/ -Force
 
-          $statusOutput = & ./release_stage/KerkenezMental.exe --status --json
-          if ($LASTEXITCODE -ne 0) {
-            throw "Staged launcher smoke check failed with exit code $LASTEXITCODE"
+          $tmpOut = Join-Path $env:TEMP "km-status-out.json"
+          $tmpErr = Join-Path $env:TEMP "km-status-err.txt"
+          $smokeProc = Start-Process `
+            -FilePath (Resolve-Path release_stage/KerkenezMental.exe).Path `
+            -ArgumentList '--status', '--json' `
+            -NoNewWindow -PassThru -Wait `
+            -RedirectStandardOutput $tmpOut `
+            -RedirectStandardError $tmpErr
+          $statusOutput = if (Test-Path $tmpOut) { Get-Content -Raw $tmpOut } else { "" }
+          $statusErr = if (Test-Path $tmpErr) { Get-Content -Raw $tmpErr } else { "" }
+          Remove-Item $tmpOut, $tmpErr -Force -ErrorAction SilentlyContinue
+          if ($smokeProc.ExitCode -ne 0) {
+            throw "Staged launcher smoke check failed (exit $($smokeProc.ExitCode)): $statusErr"
           }
+          $null = $statusOutput | ConvertFrom-Json
           Write-Host "Smoke check output: $statusOutput"
 
           Compress-Archive -Path release_stage/* -DestinationPath KerkenezMental-win-x64.zip -Force

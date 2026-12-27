@@ -270,7 +270,7 @@ inline int RunDaemonMode(
 
     bool hotkeyOk = RegisterHotKey(hwnd, kHotKeyId, mods, vk) != FALSE;
     st.hotkeyRegistered = hotkeyOk;
-    SetPropW(hwnd, L"KerkenezHotkeyOk", reinterpret_cast<HANDLE>(hotkeyOk ? 1 : 0));
+    SetPropW(hwnd, L"KerkenezHotkeyOk", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(hotkeyOk ? 1 : 0)));
 
     if (!hotkeyOk && !st.showTrayIcon) {
         DestroyWindow(hwnd);
