@@ -9,9 +9,10 @@ SQLite is opened with `PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRA
 | Table | Sensitive Content | At-Rest Protection |
 | :--- | :--- | :--- |
 | `vault_keys` | Static `X25519` private key | Wrapped with Standard KEK (`DPAPI CurrentUser`, entropy-bound to `public_key`) or OpSec KEK (`Argon2id` + `KMS1`) |
-| `raw_entries` | Raw journal prose | Sealed write-only with `KMD1` (ephemeral `X25519` + static public key + `HKDF-SHA256` + `AES-256-GCM`); `NULL` when Auto-Shredded |
-| `evaluations` | Coded `mental-eval.v1` line + entry metadata | Encrypted inside `encrypted_payload` (`KMS1` under derived `VDK`, AAD `eval:<entry_id>`) — **no plaintext `coded_line` column** |
-| `reflections` | Markdown body, takeaway, continuity summary, bundle, follow-up thread | Encrypted inside `encrypted_payload` (`KMS1` under derived `VDK`, AAD `refl:<reflection_id>`) — only non-sensitive dates/source/provider label remain unencrypted for listing |
+| `raw_entries` | Raw journal prose + optional person link | `sealed_blob` sealed write-only with `KMD1` (ephemeral `X25519` + static public key + `HKDF-SHA256` + `AES-256-GCM`); optional `encrypted_meta` encrypted with `KMS1` under derived `VDK` (AAD `rawmeta:<entry_id>`); both set to `NULL` when Auto-Shredded |
+| `people` | Display name, optional group, dedup UID, private notes | Encrypted inside `encrypted_profile` (`KMS1` under derived `VDK`, AAD `person:<handle>`); `handle` (`@P01`, `@P02`, …) is monotonic via `INTEGER PRIMARY KEY AUTOINCREMENT` and never reused; soft-delete sets `deleted_utc`, `include_in_reflection = 0`, and `encrypted_profile = NULL` (`PRAGMA secure_delete = ON`) |
+| `evaluations` | Coded `mental-eval.v1` line + entry metadata + optional `person_handle` | Encrypted inside `encrypted_payload` (`KMS1` under derived `VDK`, AAD `eval:<entry_id>`) — **no plaintext `coded_line` column** |
+| `reflections` | Markdown body, takeaway, continuity summary, bundle, follow-up thread, optional `scope_person_handle` | Encrypted inside `encrypted_payload` (`KMS1` under derived `VDK`, AAD `refl:<reflection_id>`) — only non-sensitive dates/source/provider label/`scope` (`global` or `person`) remain unencrypted for listing |
 
 ## 2. Wire Formats
 

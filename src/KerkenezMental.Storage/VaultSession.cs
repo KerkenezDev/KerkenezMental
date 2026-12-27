@@ -145,7 +145,71 @@ public sealed class VaultSession : IDisposable
         lock (_gate)
         {
             EnsureUnlocked();
-            return _repository.GetDecryptedRawEntries(_privateKey!.Span, _publicKey!);
+            return _repository.GetDecryptedRawEntries(_privateKey!.Span, _publicKey!, _vaultDataKey!.Span);
+        }
+    }
+
+    public string AppendPersonEntry(
+        ReadOnlySpan<byte> plaintextUtf8,
+        string personHandle,
+        int captureDurationMs = 0,
+        DateTimeOffset? createdUtc = null)
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            return _repository.AppendPersonSealedEntry(_publicKey!, _vaultDataKey!.Span, plaintextUtf8, personHandle, captureDurationMs, createdUtc);
+        }
+    }
+
+    public RawEntryMetaPayload? DecryptRawEntryMeta(string entryId, byte[]? encryptedMeta)
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            return _repository.DecryptRawEntryMeta(_vaultDataKey!.Span, entryId, encryptedMeta);
+        }
+    }
+
+    public PersonRecord CreatePerson(DecryptedPersonProfile profile, bool includeInReflection = true)
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            return _repository.CreatePerson(_vaultDataKey!.Span, profile, includeInReflection);
+        }
+    }
+
+    public bool UpdatePerson(string handle, DecryptedPersonProfile profile, bool includeInReflection)
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            return _repository.UpdatePerson(_vaultDataKey!.Span, handle, profile, includeInReflection);
+        }
+    }
+
+    public bool SetPersonIncludeInReflection(string handle, bool includeInReflection) =>
+        _repository.SetPersonIncludeInReflection(handle, includeInReflection);
+
+    public bool SoftDeletePerson(string handle) =>
+        _repository.SoftDeletePerson(handle);
+
+    public List<PersonRecord> GetPeople(bool includeDeleted = false)
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            return _repository.GetPeople(_vaultDataKey!.Span, includeDeleted);
+        }
+    }
+
+    public Dictionary<string, PersonRecord> GetPeopleMap()
+    {
+        lock (_gate)
+        {
+            EnsureUnlocked();
+            return _repository.GetPeopleMap(_vaultDataKey!.Span);
         }
     }
 
@@ -155,12 +219,13 @@ public sealed class VaultSession : IDisposable
         ReflectionSource source,
         string providerLabel,
         DecryptedReflectionPayload payload,
-        string? existingId = null)
+        string? existingId = null,
+        string scope = "global")
     {
         lock (_gate)
         {
             EnsureUnlocked();
-            return _repository.SaveReflection(_vaultDataKey!.Span, periodStartUtc, periodEndUtc, source, providerLabel, payload, existingId);
+            return _repository.SaveReflection(_vaultDataKey!.Span, periodStartUtc, periodEndUtc, source, providerLabel, payload, existingId, scope);
         }
     }
 

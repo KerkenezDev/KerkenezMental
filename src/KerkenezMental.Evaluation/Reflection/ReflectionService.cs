@@ -10,13 +10,15 @@ public sealed record ReflectionPeriodPreview(
     int PendingCount,
     int FailedCount,
     DateTimeOffset PeriodStartUtc,
-    DateTimeOffset PeriodEndUtc);
+    DateTimeOffset PeriodEndUtc,
+    int ExcludedCount = 0);
 
 public sealed record ExportBundleResult(
     string BundleText,
     int IncludedCount,
     DateTimeOffset PeriodStartUtc,
-    DateTimeOffset PeriodEndUtc);
+    DateTimeOffset PeriodEndUtc,
+    IReadOnlyList<string>? MentionedHandles = null);
 
 public sealed record SavedReflectionResult(
     string ReflectionId,
@@ -24,31 +26,102 @@ public sealed record SavedReflectionResult(
     DateTimeOffset PeriodStartUtc,
     DateTimeOffset PeriodEndUtc,
     ReflectionSource Source,
-    string ProviderLabel);
+    string ProviderLabel,
+    string Scope = "global");
 
 public sealed class ReflectionService
 {
     public ReflectionPeriodPreview ComputePeriodPreview(
         VaultSession session,
         DateTimeOffset fromUtc,
-        DateTimeOffset toUtc)
+        DateTimeOffset toUtc,
+        string? scopePersonHandle = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         DateTimeOffset start = fromUtc.ToUniversalTime();
         DateTimeOffset end = toUtc.ToUniversalTime();
 
         int evaluatedCount = 0;
+        int excludedCount = 0;
+        Dictionary<string, PersonRecord>? peopleMap = null;
+
         if (session.IsUnlocked)
         {
-            evaluatedCount = session.GetDecryptedEvaluations(start, end).Count;
+            peopleMap = session.GetPeopleMap();
+            var evals = session.GetDecryptedEvaluations(start, end);
+            if (!string.IsNullOrWhiteSpace(scopePersonHandle))
+            {
+                string scope = scopePersonHandle.Trim();
+                evaluatedCount = evals.Count(e => string.Equals(e.Payload.PersonHandle, scope, StringComparison.Ordinal));
+            }
+            else
+            {
+                foreach (var ev in evals)
+                {
+                    string? handle = ev.Payload.PersonHandle;
+                    if (!string.IsNullOrWhiteSpace(handle) &&
+                        peopleMap.TryGetValue(handle, out PersonRecord? person) &&
+                        !person.IncludeInReflection)
+                    {
+                        excludedCount++;
+                        continue;
+                    }
+                    evaluatedCount++;
+                }
+            }
         }
 
-        int pendingCount = session.Repository.GetPendingEntries()
-            .Count(e => e.CreatedUtc >= start && e.CreatedUtc <= end);
-        int failedCount = session.Repository.GetFailedEntries()
-            .Count(e => e.CreatedUtc >= start && e.CreatedUtc <= end);
+        int pendingCount = 0;
+        foreach (var entry in session.Repository.GetPendingEntries().Where(e => e.CreatedUtc >= start && e.CreatedUtc <= end))
+        {
+            if (session.IsUnlocked && peopleMap is not null)
+            {
+                string? handle = session.DecryptRawEntryMeta(entry.Id, entry.EncryptedMeta)?.PersonHandle;
+                if (!string.IsNullOrWhiteSpace(scopePersonHandle))
+                {
+                    if (!string.Equals(handle, scopePersonHandle.Trim(), StringComparison.Ordinal))
+                        continue;
+                }
+                else if (!string.IsNullOrWhiteSpace(handle) &&
+                         peopleMap.TryGetValue(handle, out PersonRecord? person) &&
+                         !person.IncludeInReflection)
+                {
+                    continue;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(scopePersonHandle))
+            {
+                continue;
+            }
+            pendingCount++;
+        }
 
-        return new ReflectionPeriodPreview(evaluatedCount, pendingCount, failedCount, start, end);
+        int failedCount = 0;
+        foreach (var entry in session.Repository.GetFailedEntries().Where(e => e.CreatedUtc >= start && e.CreatedUtc <= end))
+        {
+            if (session.IsUnlocked && peopleMap is not null)
+            {
+                string? handle = session.DecryptRawEntryMeta(entry.Id, entry.EncryptedMeta)?.PersonHandle;
+                if (!string.IsNullOrWhiteSpace(scopePersonHandle))
+                {
+                    if (!string.Equals(handle, scopePersonHandle.Trim(), StringComparison.Ordinal))
+                        continue;
+                }
+                else if (!string.IsNullOrWhiteSpace(handle) &&
+                         peopleMap.TryGetValue(handle, out PersonRecord? person) &&
+                         !person.IncludeInReflection)
+                {
+                    continue;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(scopePersonHandle))
+            {
+                continue;
+            }
+            failedCount++;
+        }
+
+        return new ReflectionPeriodPreview(evaluatedCount, pendingCount, failedCount, start, end, excludedCount);
     }
 
     public ExportBundleResult BuildExportBundle(
@@ -57,7 +130,8 @@ public sealed class ReflectionService
         MentalConfig config,
         DateTimeOffset fromUtc,
         DateTimeOffset toUtc,
-        bool markEvaluated = true)
+        bool markEvaluated = true,
+        string? scopePersonHandle = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(configStore);
@@ -65,24 +139,46 @@ public sealed class ReflectionService
 
         DateTimeOffset start = fromUtc.ToUniversalTime();
         DateTimeOffset end = toUtc.ToUniversalTime();
+        bool isScoped = !string.IsNullOrWhiteSpace(scopePersonHandle);
+        string? normalizedScope = isScoped ? scopePersonHandle!.Trim() : null;
 
-        List<DecryptedEvaluationItem> evals = session.GetDecryptedEvaluations(start, end);
-        string? previousContinuity = GetLatestContinuitySummary(session);
+        Dictionary<string, PersonRecord> peopleMap = session.GetPeopleMap();
+        List<DecryptedEvaluationItem> allEvals = session.GetDecryptedEvaluations(start, end);
+        string? previousContinuity = GetLatestContinuitySummary(session, normalizedScope);
+
+        var includedEvals = isScoped
+            ? allEvals.Where(e => string.Equals(e.Payload.PersonHandle, normalizedScope, StringComparison.Ordinal)).ToList()
+            : allEvals.Where(e =>
+                string.IsNullOrWhiteSpace(e.Payload.PersonHandle) ||
+                !peopleMap.TryGetValue(e.Payload.PersonHandle, out PersonRecord? p) ||
+                p.IncludeInReflection).ToList();
+
+        int includedCount = includedEvals.Count;
 
         string bundleText = ReflectionBundleBuilder.BuildBundle(
-            evals,
+            allEvals,
             language: config.Language,
             previousContinuitySummary: previousContinuity,
             periodStartUtc: start,
-            periodEndUtc: end);
+            periodEndUtc: end,
+            peopleByHandle: peopleMap,
+            scopePersonHandle: normalizedScope);
 
-        if (markEvaluated)
+        var mentionedHandles = includedEvals
+            .Select(static e => e.Payload.PersonHandle)
+            .Where(static h => !string.IsNullOrWhiteSpace(h))
+            .Select(static h => h!.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static h => h, StringComparer.Ordinal)
+            .ToList();
+
+        if (markEvaluated && !isScoped)
         {
             config.LastEvaluatedUtc = DateTimeOffset.UtcNow;
             configStore.Save(config);
         }
 
-        return new ExportBundleResult(bundleText, evals.Count, start, end);
+        return new ExportBundleResult(bundleText, includedCount, start, end, mentionedHandles);
     }
 
     public async Task<SavedReflectionResult> RunInAppReflectionAsync(
@@ -94,12 +190,17 @@ public sealed class ReflectionService
         DateTimeOffset toUtc,
         IReflectionLlmClient llmClient,
         Action<string>? onDelta = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? scopePersonHandle = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(llmClient);
 
-        ExportBundleResult bundle = BuildExportBundle(session, configStore, config, fromUtc, toUtc, markEvaluated: false);
+        bool isScoped = !string.IsNullOrWhiteSpace(scopePersonHandle);
+        string? normalizedScope = isScoped ? scopePersonHandle!.Trim() : null;
+        string scope = isScoped ? "person" : "global";
+
+        ExportBundleResult bundle = BuildExportBundle(session, configStore, config, fromUtc, toUtc, markEvaluated: false, scopePersonHandle: normalizedScope);
         string markdown = await llmClient.StreamReflectionAsync(provider, bundle.BundleText, onDelta, cancellationToken);
 
         var parsed = ReflectionResponseParser.Parse(markdown);
@@ -108,19 +209,24 @@ public sealed class ReflectionService
             ContinuitySummary: parsed.ContinuitySummary,
             PinnedTakeaway: parsed.Takeaway,
             BundleText: bundle.BundleText,
-            FollowUp: []);
+            FollowUp: [],
+            ScopePersonHandle: normalizedScope);
 
         string id = session.SaveReflection(
             bundle.PeriodStartUtc,
             bundle.PeriodEndUtc,
             ReflectionSource.InApp,
             provider.Name,
-            payload);
+            payload,
+            scope: scope);
 
-        config.LastEvaluatedUtc = DateTimeOffset.UtcNow;
-        configStore.Save(config);
+        if (!isScoped)
+        {
+            config.LastEvaluatedUtc = DateTimeOffset.UtcNow;
+            configStore.Save(config);
+        }
 
-        return new SavedReflectionResult(id, payload, bundle.PeriodStartUtc, bundle.PeriodEndUtc, ReflectionSource.InApp, provider.Name);
+        return new SavedReflectionResult(id, payload, bundle.PeriodStartUtc, bundle.PeriodEndUtc, ReflectionSource.InApp, provider.Name, scope);
     }
 
     public SavedReflectionResult ImportExternalReflection(
@@ -131,13 +237,18 @@ public sealed class ReflectionService
         DateTimeOffset periodStartUtc,
         DateTimeOffset periodEndUtc,
         string? bundleText = null,
-        string providerLabel = "External AI")
+        string providerLabel = "External AI",
+        string? scopePersonHandle = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(configStore);
         ArgumentNullException.ThrowIfNull(config);
         if (string.IsNullOrWhiteSpace(markdownResponse))
             throw new ArgumentException("Reflection text cannot be empty.", nameof(markdownResponse));
+
+        bool isScoped = !string.IsNullOrWhiteSpace(scopePersonHandle);
+        string? normalizedScope = isScoped ? scopePersonHandle!.Trim() : null;
+        string scope = isScoped ? "person" : "global";
 
         DateTimeOffset start = periodStartUtc.ToUniversalTime();
         DateTimeOffset end = periodEndUtc.ToUniversalTime();
@@ -148,13 +259,17 @@ public sealed class ReflectionService
             ContinuitySummary: parsed.ContinuitySummary,
             PinnedTakeaway: parsed.Takeaway,
             BundleText: bundleText,
-            FollowUp: []);
+            FollowUp: [],
+            ScopePersonHandle: normalizedScope);
 
-        string id = session.SaveReflection(start, end, ReflectionSource.Imported, providerLabel, payload);
-        config.LastEvaluatedUtc = DateTimeOffset.UtcNow;
-        configStore.Save(config);
+        string id = session.SaveReflection(start, end, ReflectionSource.Imported, providerLabel, payload, scope: scope);
+        if (!isScoped)
+        {
+            config.LastEvaluatedUtc = DateTimeOffset.UtcNow;
+            configStore.Save(config);
+        }
 
-        return new SavedReflectionResult(id, payload, start, end, ReflectionSource.Imported, providerLabel);
+        return new SavedReflectionResult(id, payload, start, end, ReflectionSource.Imported, providerLabel, scope);
     }
 
     public async Task<DecryptedReflectionPayload> AskFollowUpAsync(
@@ -164,7 +279,8 @@ public sealed class ReflectionService
         string userQuestion,
         IReflectionLlmClient llmClient,
         Action<string>? onDelta = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string language = "en")
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -177,6 +293,10 @@ public sealed class ReflectionService
         var existing = session.GetDecryptedReflection(reflectionId)
             ?? throw new InvalidOperationException($"Reflection '{reflectionId}' payload missing.");
 
+        var activePeople = session.GetPeople(includeDeleted: false);
+        var sanitized = PersonHandleTranslator.SanitizeNamesToHandles(userQuestion.Trim(), activePeople, language);
+        string safeQuestion = sanitized.SanitizedText;
+
         var history = existing.FollowUp is null
             ? new List<FollowUpTurn>()
             : new List<FollowUpTurn>(existing.FollowUp);
@@ -186,11 +306,11 @@ public sealed class ReflectionService
             existing.BundleText ?? string.Empty,
             existing.MarkdownBody,
             history,
-            userQuestion.Trim(),
+            safeQuestion,
             onDelta,
             cancellationToken);
 
-        history.Add(new FollowUpTurn("user", userQuestion.Trim(), DateTimeOffset.UtcNow));
+        history.Add(new FollowUpTurn("user", safeQuestion, DateTimeOffset.UtcNow));
         history.Add(new FollowUpTurn("assistant", answer, DateTimeOffset.UtcNow));
 
         var updated = existing with { FollowUp = history };
@@ -200,7 +320,8 @@ public sealed class ReflectionService
             meta.Source,
             meta.ProviderLabel,
             updated,
-            existingId: reflectionId);
+            existingId: reflectionId,
+            scope: meta.Scope);
 
         return updated;
     }
@@ -222,12 +343,13 @@ public sealed class ReflectionService
             meta.Source,
             meta.ProviderLabel,
             updated,
-            existingId: reflectionId);
+            existingId: reflectionId,
+            scope: meta.Scope);
 
         return updated;
     }
 
-    public string? GetLatestContinuitySummary(VaultSession session)
+    public string? GetLatestContinuitySummary(VaultSession session, string? scopePersonHandle = null)
     {
         if (!session.IsUnlocked)
             return null;
@@ -236,8 +358,23 @@ public sealed class ReflectionService
         if (list.Count == 0)
             return null;
 
-        var latest = session.GetDecryptedReflection(list[0].Id);
-        return latest?.ContinuitySummary;
+        if (!string.IsNullOrWhiteSpace(scopePersonHandle))
+        {
+            string scope = scopePersonHandle.Trim();
+            foreach (var item in list.Where(r => string.Equals(r.Scope, "person", StringComparison.Ordinal)))
+            {
+                var payload = session.GetDecryptedReflection(item.Id);
+                if (payload is not null && string.Equals(payload.ScopePersonHandle, scope, StringComparison.Ordinal))
+                    return payload.ContinuitySummary;
+            }
+            return null;
+        }
+
+        var latestGlobal = list.FirstOrDefault(r => !string.Equals(r.Scope, "person", StringComparison.Ordinal));
+        if (latestGlobal is null)
+            return null;
+
+        return session.GetDecryptedReflection(latestGlobal.Id)?.ContinuitySummary;
     }
 
     public string? GetLatestTakeaway(VaultSession session)
@@ -245,11 +382,11 @@ public sealed class ReflectionService
         if (!session.IsUnlocked)
             return null;
 
-        var list = session.Repository.ListReflections();
-        if (list.Count == 0)
+        var latestGlobal = session.Repository.ListReflections()
+            .FirstOrDefault(r => !string.Equals(r.Scope, "person", StringComparison.Ordinal));
+        if (latestGlobal is null)
             return null;
 
-        var latest = session.GetDecryptedReflection(list[0].Id);
-        return latest?.PinnedTakeaway;
+        return session.GetDecryptedReflection(latestGlobal.Id)?.PinnedTakeaway;
     }
 }

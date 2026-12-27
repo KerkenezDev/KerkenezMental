@@ -25,7 +25,8 @@ public sealed class VaultDatabase
             eval_status TEXT NOT NULL CHECK (eval_status IN ('pending', 'done', 'shredded', 'failed')),
             eval_attempts INTEGER NOT NULL DEFAULT 0,
             eval_error TEXT,
-            evaluated_utc TEXT
+            evaluated_utc TEXT,
+            encrypted_meta BLOB
         );
 
         CREATE INDEX IF NOT EXISTS idx_raw_entries_status_created
@@ -51,11 +52,24 @@ public sealed class VaultDatabase
             period_end_utc TEXT NOT NULL,
             source TEXT NOT NULL CHECK (source IN ('in_app', 'imported')),
             provider_label TEXT NOT NULL,
-            encrypted_payload BLOB NOT NULL
+            encrypted_payload BLOB NOT NULL,
+            scope TEXT NOT NULL DEFAULT 'global'
         );
 
         CREATE INDEX IF NOT EXISTS idx_reflections_created
             ON reflections (created_utc DESC);
+
+        CREATE TABLE IF NOT EXISTS people (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            handle TEXT NOT NULL UNIQUE,
+            created_utc TEXT NOT NULL,
+            deleted_utc TEXT,
+            include_in_reflection INTEGER NOT NULL DEFAULT 1,
+            encrypted_profile BLOB
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_people_handle
+            ON people (handle);
         """;
 
     private readonly MentalPaths _paths;
@@ -87,9 +101,31 @@ public sealed class VaultDatabase
     public void EnsureSchema()
     {
         using var conn = OpenConnection();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = SchemaSql;
-        cmd.ExecuteNonQuery();
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = SchemaSql;
+            cmd.ExecuteNonQuery();
+        }
+
+        EnsureColumn(conn, "raw_entries", "encrypted_meta", "BLOB");
+        EnsureColumn(conn, "reflections", "scope", "TEXT NOT NULL DEFAULT 'global'");
+    }
+
+    private static void EnsureColumn(SqliteConnection conn, string tableName, string columnName, string columnDefinition)
+    {
+        using var checkCmd = conn.CreateCommand();
+        checkCmd.CommandText = $"PRAGMA table_info({tableName});";
+        using var reader = checkCmd.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), columnName, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        reader.Close();
+
+        using var alterCmd = conn.CreateCommand();
+        alterCmd.CommandText = $"ALTER TABLE {tableName} ADD COLUMN {columnName} {columnDefinition};";
+        alterCmd.ExecuteNonQuery();
     }
 
     public void CheckpointTruncate()

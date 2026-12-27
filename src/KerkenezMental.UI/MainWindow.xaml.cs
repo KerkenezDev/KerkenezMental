@@ -25,8 +25,9 @@ public partial class MainWindow : Window
         _context = context;
         _dataDirOverride = dataDirOverride;
 
-        MentalView.Initialize(_context, RequestOpSecUnlock, TriggerEvaluationBatchAsync, OpenReflectSheet);
-        ReflectionsView.Initialize(_context, RequestOpSecUnlock, () => OpenReflectSheet(null, openImportMode: true));
+        MentalView.Initialize(_context, RequestOpSecUnlock, TriggerEvaluationBatchAsync, (p, imp) => OpenReflectSheet(p, imp, null));
+        RelationshipsView.Initialize(_context, RequestOpSecUnlock, TriggerEvaluationBatchAsync, OpenReflectSheet);
+        ReflectionsView.Initialize(_context, RequestOpSecUnlock, () => OpenReflectSheet(null, openImportMode: true, scopePersonHandle: null));
         SettingsView.Initialize(_context, _dataDirOverride, RequestOpSecUnlock, TriggerEvaluationBatchAsync, RefreshBannersAndViews);
 
         Strings.LanguageChanged += ApplyLocalizedCopy;
@@ -78,6 +79,7 @@ public partial class MainWindow : Window
         _context.StateChanged -= RefreshBannersAndViews;
 
         try { _evalCts?.Cancel(); } catch { /* closing */ }
+        RelationshipsView.LockView();
         _context.EvaluationServer.Stop();
         _context.Session.Lock();
     }
@@ -88,6 +90,7 @@ public partial class MainWindow : Window
         TxtWindowTitle.Text = Strings.Get("AppTitle");
         TxtSidebarBrand.Text = Strings.Get("AppTitle");
         TxtNavMental.Text = Strings.Get("Nav.MentalHealth");
+        TxtNavRelationships.Text = Strings.Get("Nav.Relationships");
         TxtNavReflections.Text = Strings.Get("Nav.Reflections");
         TxtNavSettings.Text = Strings.Get("Nav.Settings");
 
@@ -100,6 +103,7 @@ public partial class MainWindow : Window
         BtnEngineLater.Content = Strings.Get("Engine.Banner.Later");
 
         MentalView.ApplyLocalization();
+        RelationshipsView.ApplyLocalization();
         ReflectionsView.ApplyLocalization();
         SettingsView.ApplyLocalization();
     }
@@ -118,14 +122,15 @@ public partial class MainWindow : Window
                 : Visibility.Collapsed;
 
             MentalView.Refresh();
-            if (_activeTab == 1) ReflectionsView.Refresh();
-            if (_activeTab == 2) SettingsView.Refresh();
+            if (_activeTab == 1) RelationshipsView.Refresh();
+            if (_activeTab == 2) ReflectionsView.Refresh();
+            if (_activeTab == 3) SettingsView.Refresh();
         });
     }
 
     private void SelectTab(int index)
     {
-        if (_activeTab == 2 && index != 2)
+        if (_activeTab == 3 && index != 3)
         {
             // Automatically re-lock Sensitive -> Raw Inputs whenever leaving Settings.
             SettingsView.LockSensitivePanel();
@@ -133,17 +138,20 @@ public partial class MainWindow : Window
 
         _activeTab = index;
         MentalView.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ReflectionsView.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-        SettingsView.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        RelationshipsView.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        ReflectionsView.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        SettingsView.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
 
         var activeBrush = (Brush)FindResource("MentalAccentSoftBrush");
         var transparent = Brushes.Transparent;
         BtnNavMental.Background = index == 0 ? activeBrush : transparent;
-        BtnNavReflections.Background = index == 1 ? activeBrush : transparent;
-        BtnNavSettings.Background = index == 2 ? activeBrush : transparent;
+        BtnNavRelationships.Background = index == 1 ? activeBrush : transparent;
+        BtnNavReflections.Background = index == 2 ? activeBrush : transparent;
+        BtnNavSettings.Background = index == 3 ? activeBrush : transparent;
 
         if (index == 0) MentalView.Refresh();
-        else if (index == 1) ReflectionsView.Refresh();
+        else if (index == 1) RelationshipsView.Refresh();
+        else if (index == 2) ReflectionsView.Refresh();
         else SettingsView.Refresh();
     }
 
@@ -253,12 +261,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenReflectSheet(Core.Models.ReflectionProviderConfig? provider, bool openImportMode = false)
+    private void OpenReflectSheet(
+        Core.Models.ReflectionProviderConfig? provider,
+        bool openImportMode = false,
+        string? scopePersonHandle = null)
     {
         if (!_context.Session.IsUnlocked && !RequestOpSecUnlock())
             return;
 
-        var dialog = new ReflectSheetDialog(_context, provider, openImportMode, TriggerEvaluationBatchAsync)
+        var dialog = new ReflectSheetDialog(_context, provider, openImportMode, TriggerEvaluationBatchAsync, scopePersonHandle)
         {
             Owner = this
         };
@@ -325,6 +336,7 @@ public partial class MainWindow : Window
         var vis = _sidebarExpanded ? Visibility.Visible : Visibility.Collapsed;
         TxtSidebarBrand.Visibility = vis;
         TxtNavMental.Visibility = vis;
+        TxtNavRelationships.Visibility = vis;
         TxtNavReflections.Visibility = vis;
         TxtNavSettings.Visibility = vis;
     }
@@ -340,14 +352,16 @@ public partial class MainWindow : Window
         if (DateTimeOffset.UtcNow - _context.LastActivityUtc >= TimeSpan.FromMinutes(idleMinutes))
         {
             _context.Session.Lock();
+            RelationshipsView.LockView();
             SettingsView.LockSensitivePanel();
             RefreshBannersAndViews();
         }
     }
 
     private void BtnNavMental_Click(object sender, RoutedEventArgs e) => SelectTab(0);
-    private void BtnNavReflections_Click(object sender, RoutedEventArgs e) => SelectTab(1);
-    private void BtnNavSettings_Click(object sender, RoutedEventArgs e) => SelectTab(2);
+    private void BtnNavRelationships_Click(object sender, RoutedEventArgs e) => SelectTab(1);
+    private void BtnNavReflections_Click(object sender, RoutedEventArgs e) => SelectTab(2);
+    private void BtnNavSettings_Click(object sender, RoutedEventArgs e) => SelectTab(3);
 
     private void BtnWinMin_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 

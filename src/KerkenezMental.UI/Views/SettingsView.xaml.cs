@@ -366,10 +366,29 @@ public partial class SettingsView : UserControl
         if (_context is null)
             return;
 
+        Dictionary<string, PersonRecord> peopleMap = _context.Session.IsUnlocked
+            ? _context.Session.GetPeopleMap()
+            : new Dictionary<string, PersonRecord>(StringComparer.Ordinal);
+        string removedLabel = Strings.Get("Reflections.RemovedSuffix");
+
         string q = query.Trim();
         var filtered = string.IsNullOrEmpty(q)
             ? _cachedRawEntries
-            : _cachedRawEntries.Where(x => x.Text.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+            : _cachedRawEntries.Where(x =>
+            {
+                if (x.Text.Contains(q, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (!string.IsNullOrWhiteSpace(x.PersonHandle))
+                {
+                    if (x.PersonHandle.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                    if (peopleMap.TryGetValue(x.PersonHandle, out var person) &&
+                        !person.IsDeleted &&
+                        person.Profile!.DisplayName.Contains(q, StringComparison.CurrentCultureIgnoreCase))
+                        return true;
+                }
+                return false;
+            }).ToList();
 
         RawEntriesList.Children.Clear();
         TxtRawEmpty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -386,10 +405,19 @@ public partial class SettingsView : UserControl
                 Margin = new Thickness(0, 4, 0, 4)
             };
 
+            string metaHeader = $"{entry.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm} · {entry.EvalStatus}";
+            if (!string.IsNullOrWhiteSpace(entry.PersonHandle))
+            {
+                string personLabel = peopleMap.TryGetValue(entry.PersonHandle, out var person)
+                    ? (person.IsDeleted ? $"{entry.PersonHandle} ({removedLabel})" : $"{person.Profile!.DisplayName} ({entry.PersonHandle})")
+                    : entry.PersonHandle;
+                metaHeader += $" · {personLabel}";
+            }
+
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock
             {
-                Text = $"{entry.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm} · {entry.EvalStatus}",
+                Text = metaHeader,
                 FontSize = (double)FindResource("MentalFontCaption"),
                 Foreground = (System.Windows.Media.Brush)FindResource("MentalTextMutedBrush")
             });

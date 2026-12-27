@@ -93,6 +93,7 @@ public sealed class BatchEvaluationRunner
                     continue;
                 }
 
+                string? personHandle = session.DecryptRawEntryMeta(entry.Id, entry.EncryptedMeta)?.PersonHandle;
                 string canonicalLine = MentalEvalFormatter.FormatRawLine(record);
                 var payload = new DecryptedEvaluationPayload(
                     CodedLine: canonicalLine,
@@ -100,7 +101,8 @@ public sealed class BatchEvaluationRunner
                     WordCount: entry.WordCount,
                     CharCount: entry.CharCount,
                     WasWindowed: windowed.WasTruncated,
-                    EvalRecord: record);
+                    EvalRecord: record,
+                    PersonHandle: personHandle);
 
                 session.CommitEvaluation(
                     entryId: entry.Id,

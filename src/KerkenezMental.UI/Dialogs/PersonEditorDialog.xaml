@@ -1,0 +1,79 @@
+<Window x:Class="KerkenezMental.UI.Dialogs.PersonEditorDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Person"
+        Icon="pack://application:,,,/Assets/KerkenezMental.ico"
+        Width="460"
+        Height="410"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource MentalBgDeepBrush}"
+        Foreground="{StaticResource MentalTextPrimaryBrush}"
+        FontFamily="{StaticResource MentalFontFamily}">
+    <Grid Background="{StaticResource MentalBackdropBrush}" Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="TxtTitle"
+                   Grid.Row="0"
+                   FontSize="{StaticResource MentalFontTitle}"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource MentalTextPrimaryBrush}"
+                   Margin="0,0,0,14" />
+
+        <Border Grid.Row="1" Style="{StaticResource MentalCardStyle}">
+            <StackPanel>
+                <TextBlock x:Name="TxtNameLabel"
+                           FontSize="{StaticResource MentalFontCaption}"
+                           Foreground="{StaticResource MentalTextSecondaryBrush}"
+                           Margin="0,0,0,4" />
+                <TextBox x:Name="TxtName"
+                         Style="{StaticResource MentalTextBoxStyle}"
+                         Margin="0,0,0,12" />
+
+                <TextBlock x:Name="TxtGroupLabel"
+                           FontSize="{StaticResource MentalFontCaption}"
+                           Foreground="{StaticResource MentalTextSecondaryBrush}"
+                           Margin="0,0,0,4" />
+                <ComboBox x:Name="CmbGroup"
+                          Margin="0,0,0,12" />
+
+                <TextBlock x:Name="TxtNotesLabel"
+                           FontSize="{StaticResource MentalFontCaption}"
+                           Foreground="{StaticResource MentalTextSecondaryBrush}"
+                           Margin="0,0,0,4" />
+                <TextBox x:Name="TxtNotes"
+                         Style="{StaticResource MentalTextBoxStyle}"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         Height="64"
+                         VerticalScrollBarVisibility="Auto"
+                         Margin="0,0,0,12" />
+
+                <CheckBox x:Name="ChkInclude"
+                          Style="{StaticResource MentalCheckBoxStyle}"
+                          IsChecked="True" />
+
+                <TextBlock x:Name="TxtValidation"
+                           FontSize="{StaticResource MentalFontCaption}"
+                           Foreground="{StaticResource MentalDangerBrush}"
+                           Margin="0,4,0,0"
+                           Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button x:Name="BtnSave"
+                    Style="{StaticResource MentalPrimaryButtonStyle}"
+                    IsDefault="True"
+                    Margin="0,0,8,0"
+                    Click="BtnSave_Click" />
+            <Button x:Name="BtnCancel"
+                    Style="{StaticResource MentalGhostButtonStyle}"
+                    IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>

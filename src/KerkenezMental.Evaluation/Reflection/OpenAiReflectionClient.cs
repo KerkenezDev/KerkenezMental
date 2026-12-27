@@ -78,7 +78,7 @@ public sealed class OpenAiReflectionClient : IReflectionLlmClient, IDisposable
             new
             {
                 role = "system",
-                content = "You are continuing a calm, non-clinical personal reflection using ONLY the coded mental-eval.v1 telemetry bundle and previous reflection below. Never diagnose. Zero raw journal text exists."
+                content = "You are continuing a calm, non-clinical personal reflection using ONLY the coded mental-eval.v1 telemetry bundle and previous reflection below. Never diagnose. Zero raw journal text exists. If pseudonymous person handles (@P01, @P02, ...) appear, refer to people strictly by those exact handles."
             },
             new { role = "user", content = bundleText },
             new { role = "assistant", content = reflectionMarkdown }

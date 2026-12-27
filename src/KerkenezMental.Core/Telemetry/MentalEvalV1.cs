@@ -324,7 +324,8 @@ public static class MentalEvalFormatter
         DateTimeOffset timestamp,
         MentalEvalRecord eval,
         int charCount,
-        TimeSpan? gapSincePrevious)
+        TimeSpan? gapSincePrevious,
+        string? whoToken = null)
     {
         if (charCount < 0)
             throw new ArgumentOutOfRangeException(nameof(charCount), "Character count cannot be negative.");
@@ -332,6 +333,9 @@ public static class MentalEvalFormatter
         string stamp = timestamp.ToString("yyMMdd'T'HHmm", CultureInfo.InvariantCulture);
         string coreLine = FormatRawLine(eval);
         string gapToken = FormatGapToken(gapSincePrevious);
+        if (!string.IsNullOrWhiteSpace(whoToken))
+            return string.Create(CultureInfo.InvariantCulture, $"{stamp} | {coreLine} | L:{charCount} G:{gapToken} | WHO:{whoToken.Trim()}");
+
         return string.Create(CultureInfo.InvariantCulture, $"{stamp} | {coreLine} | L:{charCount} G:{gapToken}");
     }
 

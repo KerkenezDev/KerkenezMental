@@ -74,6 +74,12 @@
                                    Foreground="{StaticResource MentalTextMutedBrush}"
                                    VerticalAlignment="Center" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="BtnToggleNames"
+                                    Visibility="Collapsed"
+                                    Style="{StaticResource MentalGhostButtonStyle}"
+                                    Padding="10,5"
+                                    Margin="0,0,6,0"
+                                    Click="BtnToggleNames_Click" />
                             <Button x:Name="BtnExportMd"
                                     Style="{StaticResource MentalGhostButtonStyle}"
                                     Padding="10,5"
@@ -86,6 +92,27 @@
                                     Click="BtnDelete_Click" />
                         </StackPanel>
                     </Grid>
+
+                    <!-- People Mentioned Legend -->
+                    <Border x:Name="PeopleLegendBorder"
+                            Visibility="Collapsed"
+                            Style="{StaticResource MentalCardStyle}"
+                            Padding="12,8"
+                            Margin="0,0,0,12">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="TxtPeopleLegendTitle"
+                                       FontSize="{StaticResource MentalFontCaption}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource MentalTextSecondaryBrush}"
+                                       Margin="0,0,8,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="TxtPeopleLegendBody"
+                                       FontSize="{StaticResource MentalFontCaption}"
+                                       Foreground="{StaticResource MentalTextPrimaryBrush}"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
 
                     <!-- Editable Pinned Takeaway -->
                     <Border Style="{StaticResource MentalCardStyle}" Margin="0,0,0,12">

@@ -101,6 +101,7 @@
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
@@ -112,7 +113,28 @@
                          VerticalScrollBarVisibility="Auto"
                          FontSize="{StaticResource MentalFontCaption}" />
 
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,12">
+                <Border x:Name="ExportReferenceCard"
+                        Grid.Row="1"
+                        Visibility="Collapsed"
+                        Style="{StaticResource MentalCardStyle}"
+                        Padding="10,7"
+                        Margin="0,8,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TxtLocalRefTitle"
+                                   FontSize="{StaticResource MentalFontCaption}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource MentalTextSecondaryBrush}"
+                                   Margin="0,0,8,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock x:Name="TxtLocalRefBody"
+                                   FontSize="{StaticResource MentalFontCaption}"
+                                   Foreground="{StaticResource MentalTextPrimaryBrush}"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,12">
                     <Button x:Name="BtnCopyBundle"
                             Style="{StaticResource MentalPrimaryButtonStyle}"
                             Margin="0,0,8,0"
@@ -128,14 +150,14 @@
                 </StackPanel>
 
                 <TextBlock x:Name="TxtImportHeading"
-                           Grid.Row="2"
+                           Grid.Row="3"
                            FontSize="{StaticResource MentalFontBody}"
                            FontWeight="SemiBold"
                            Foreground="{StaticResource MentalTextSecondaryBrush}"
                            Margin="0,0,0,6" />
 
                 <TextBox x:Name="TxtImportInput"
-                         Grid.Row="3"
+                         Grid.Row="4"
                          Style="{StaticResource MentalTextBoxStyle}"
                          AcceptsReturn="True"
                          TextWrapping="Wrap"

@@ -7,6 +7,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using KerkenezMental.Core.Models;
+using KerkenezMental.Core.Reflection;
 using KerkenezMental.UI.Localization;
 using KerkenezMental.UI.Services;
 
@@ -205,6 +206,14 @@ public partial class MentalHealthView : UserControl
             string? takeaway = _context.Session.IsUnlocked
                 ? _context.ReflectionService.GetLatestTakeaway(_context.Session)
                 : null;
+            if (!string.IsNullOrWhiteSpace(takeaway) && _context.Session.IsUnlocked)
+            {
+                takeaway = PersonHandleTranslator.TranslateHandlesToNames(
+                    takeaway,
+                    _context.Session.GetPeopleMap(),
+                    showNames: true,
+                    Strings.Get("Reflections.RemovedSuffix"));
+            }
             TxtTakeawayBody.Text = string.IsNullOrWhiteSpace(takeaway)
                 ? Strings.Get("Reflect.TakeawayEmpty")
                 : takeaway;

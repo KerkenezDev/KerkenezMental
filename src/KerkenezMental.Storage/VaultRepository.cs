@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using KerkenezMental.Core.Config;
 using KerkenezMental.Core.Models;
+using KerkenezMental.Core.Reflection;
 using KerkenezMental.Crypto;
 using Microsoft.Data.Sqlite;
 
@@ -25,7 +26,8 @@ public sealed record DecryptedRawEntry(
     EntryEvalStatus EvalStatus,
     int EvalAttempts,
     string? EvalError,
-    DateTimeOffset? EvaluatedUtc);
+    DateTimeOffset? EvaluatedUtc,
+    string? PersonHandle = null);
 
 public sealed class VaultRepository
 {
@@ -148,9 +150,11 @@ public sealed class VaultRepository
         ReadOnlySpan<byte> publicKey32,
         ReadOnlySpan<byte> plaintextUtf8,
         int captureDurationMs = 0,
-        DateTimeOffset? createdUtc = null)
+        DateTimeOffset? createdUtc = null,
+        byte[]? encryptedMeta = null,
+        string? entryIdOverride = null)
     {
-        string id = Guid.NewGuid().ToString("N");
+        string id = string.IsNullOrWhiteSpace(entryIdOverride) ? Guid.NewGuid().ToString("N") : entryIdOverride;
         DateTimeOffset stamp = (createdUtc ?? DateTimeOffset.UtcNow).ToUniversalTime();
         var (wordCount, charCount) = CountWordsAndChars(plaintextUtf8);
         byte[] sealedBlob = DropBoxCrypto.Seal(publicKey32, plaintextUtf8);
@@ -159,9 +163,9 @@ public sealed class VaultRepository
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO raw_entries
-                (id, created_utc, sealed_blob, word_count, char_count, capture_duration_ms, eval_status, eval_attempts, eval_error, evaluated_utc)
+                (id, created_utc, sealed_blob, word_count, char_count, capture_duration_ms, eval_status, eval_attempts, eval_error, evaluated_utc, encrypted_meta)
             VALUES
-                ($id, $created, $blob, $words, $chars, $dur, 'pending', 0, NULL, NULL);
+                ($id, $created, $blob, $words, $chars, $dur, 'pending', 0, NULL, NULL, $meta);
             """;
         cmd.Parameters.AddWithValue("$id", id);
         cmd.Parameters.AddWithValue("$created", FormatUtc(stamp));
@@ -169,9 +173,48 @@ public sealed class VaultRepository
         cmd.Parameters.AddWithValue("$words", wordCount);
         cmd.Parameters.AddWithValue("$chars", charCount);
         cmd.Parameters.AddWithValue("$dur", Math.Max(0, captureDurationMs));
+        cmd.Parameters.AddWithValue("$meta", encryptedMeta is null ? DBNull.Value : encryptedMeta);
         cmd.ExecuteNonQuery();
 
         return id;
+    }
+
+    public string AppendPersonSealedEntry(
+        ReadOnlySpan<byte> publicKey32,
+        ReadOnlySpan<byte> vaultDataKey32,
+        ReadOnlySpan<byte> plaintextUtf8,
+        string personHandle,
+        int captureDurationMs = 0,
+        DateTimeOffset? createdUtc = null)
+    {
+        if (string.IsNullOrWhiteSpace(personHandle))
+            throw new ArgumentException("Person handle is required.", nameof(personHandle));
+
+        string id = Guid.NewGuid().ToString("N");
+        byte[] metaJson = JsonSerializer.SerializeToUtf8Bytes(new RawEntryMetaPayload(personHandle.Trim()));
+        byte[] encryptedMeta;
+        try
+        {
+            encryptedMeta = VaultEnvelopeCrypto.Encrypt(vaultDataKey32, metaJson, $"rawmeta:{id}");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(metaJson);
+        }
+
+        return AppendSealedEntry(publicKey32, plaintextUtf8, captureDurationMs, createdUtc, encryptedMeta, entryIdOverride: id);
+    }
+
+    public RawEntryMetaPayload? DecryptRawEntryMeta(
+        ReadOnlySpan<byte> vaultDataKey32,
+        string entryId,
+        byte[]? encryptedMeta)
+    {
+        if (encryptedMeta is null || encryptedMeta.Length == 0)
+            return null;
+
+        using SecretBytes plain = VaultEnvelopeCrypto.Decrypt(vaultDataKey32, encryptedMeta, $"rawmeta:{entryId}");
+        return JsonSerializer.Deserialize<RawEntryMetaPayload>(plain.Span);
     }
 
     public RawEntryRecord? GetRawEntry(string entryId)
@@ -180,7 +223,7 @@ public sealed class VaultRepository
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, created_utc, sealed_blob, word_count, char_count, capture_duration_ms,
-                   eval_status, eval_attempts, eval_error, evaluated_utc
+                   eval_status, eval_attempts, eval_error, evaluated_utc, encrypted_meta
             FROM raw_entries WHERE id = $id;
             """;
         cmd.Parameters.AddWithValue("$id", entryId);
@@ -265,6 +308,7 @@ public sealed class VaultRepository
                 updateCmd.CommandText = """
                     UPDATE raw_entries
                     SET sealed_blob = NULL,
+                        encrypted_meta = NULL,
                         eval_status = 'shredded',
                         eval_error = NULL,
                         evaluated_utc = $now
@@ -357,12 +401,29 @@ public sealed class VaultRepository
         ReadOnlySpan<byte> privateKey32,
         ReadOnlySpan<byte> publicKey32)
     {
+        return GetDecryptedRawEntriesInternal(privateKey32, publicKey32, ReadOnlySpan<byte>.Empty, hasVdk: false);
+    }
+
+    public List<DecryptedRawEntry> GetDecryptedRawEntries(
+        ReadOnlySpan<byte> privateKey32,
+        ReadOnlySpan<byte> publicKey32,
+        ReadOnlySpan<byte> vaultDataKey32)
+    {
+        return GetDecryptedRawEntriesInternal(privateKey32, publicKey32, vaultDataKey32, hasVdk: true);
+    }
+
+    private List<DecryptedRawEntry> GetDecryptedRawEntriesInternal(
+        ReadOnlySpan<byte> privateKey32,
+        ReadOnlySpan<byte> publicKey32,
+        ReadOnlySpan<byte> vaultDataKey32,
+        bool hasVdk)
+    {
         var results = new List<DecryptedRawEntry>();
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, created_utc, sealed_blob, word_count, char_count, capture_duration_ms,
-                   eval_status, eval_attempts, eval_error, evaluated_utc
+                   eval_status, eval_attempts, eval_error, evaluated_utc, encrypted_meta
             FROM raw_entries
             WHERE sealed_blob IS NOT NULL
             ORDER BY created_utc DESC;
@@ -376,6 +437,7 @@ public sealed class VaultRepository
 
             using SecretBytes plain = DropBoxCrypto.Unseal(privateKey32, publicKey32, row.SealedBlob);
             string text = Encoding.UTF8.GetString(plain.Span);
+            string? personHandle = hasVdk ? DecryptRawEntryMeta(vaultDataKey32, row.Id, row.EncryptedMeta)?.PersonHandle : null;
             results.Add(new DecryptedRawEntry(
                 row.Id,
                 row.CreatedUtc,
@@ -385,9 +447,207 @@ public sealed class VaultRepository
                 row.EvalStatus,
                 row.EvalAttempts,
                 row.EvalError,
-                row.EvaluatedUtc));
+                row.EvaluatedUtc,
+                personHandle));
         }
         return results;
+    }
+
+    public PersonRecord CreatePerson(
+        ReadOnlySpan<byte> vaultDataKey32,
+        DecryptedPersonProfile profile,
+        bool includeInReflection = true)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (string.IsNullOrWhiteSpace(profile.DisplayName))
+            throw new ArgumentException("Display name is required.", nameof(profile));
+
+        var normalizedProfile = new DecryptedPersonProfile(
+            DisplayName: profile.DisplayName.Trim(),
+            Group: PersonGroups.Normalize(profile.Group),
+            SourceUid: string.IsNullOrWhiteSpace(profile.SourceUid) ? null : profile.SourceUid.Trim(),
+            Notes: string.IsNullOrWhiteSpace(profile.Notes) ? null : profile.Notes.Trim());
+
+        DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
+        string nowText = FormatUtc(nowUtc);
+        string tempHandle = "__pending_" + Guid.NewGuid().ToString("N");
+
+        using var conn = _db.OpenConnection();
+        using var tx = conn.BeginTransaction();
+
+        long seq;
+        using (var insertCmd = conn.CreateCommand())
+        {
+            insertCmd.Transaction = tx;
+            insertCmd.CommandText = """
+                INSERT INTO people (handle, created_utc, deleted_utc, include_in_reflection, encrypted_profile)
+                VALUES ($handle, $created, NULL, $include, NULL);
+                SELECT last_insert_rowid();
+                """;
+            insertCmd.Parameters.AddWithValue("$handle", tempHandle);
+            insertCmd.Parameters.AddWithValue("$created", nowText);
+            insertCmd.Parameters.AddWithValue("$include", includeInReflection ? 1 : 0);
+            seq = (long)(insertCmd.ExecuteScalar() ?? throw new InvalidOperationException("Failed to allocate person sequence number."));
+        }
+
+        string handle = PersonHandleTranslator.FormatHandle(seq);
+        byte[] encryptedProfile = EncryptPersonProfile(vaultDataKey32, handle, normalizedProfile);
+
+        using (var updateCmd = conn.CreateCommand())
+        {
+            updateCmd.Transaction = tx;
+            updateCmd.CommandText = """
+                UPDATE people
+                SET handle = $handle,
+                    encrypted_profile = $profile
+                WHERE seq = $seq;
+                """;
+            updateCmd.Parameters.AddWithValue("$handle", handle);
+            updateCmd.Parameters.AddWithValue("$profile", encryptedProfile);
+            updateCmd.Parameters.AddWithValue("$seq", seq);
+            updateCmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return new PersonRecord(handle, seq, nowUtc, DeletedUtc: null, includeInReflection, normalizedProfile);
+    }
+
+    public bool UpdatePerson(
+        ReadOnlySpan<byte> vaultDataKey32,
+        string handle,
+        DecryptedPersonProfile profile,
+        bool includeInReflection)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (string.IsNullOrWhiteSpace(handle))
+            throw new ArgumentException("Handle is required.", nameof(handle));
+        if (string.IsNullOrWhiteSpace(profile.DisplayName))
+            throw new ArgumentException("Display name is required.", nameof(profile));
+
+        string cleanHandle = handle.Trim();
+        var normalizedProfile = new DecryptedPersonProfile(
+            DisplayName: profile.DisplayName.Trim(),
+            Group: PersonGroups.Normalize(profile.Group),
+            SourceUid: string.IsNullOrWhiteSpace(profile.SourceUid) ? null : profile.SourceUid.Trim(),
+            Notes: string.IsNullOrWhiteSpace(profile.Notes) ? null : profile.Notes.Trim());
+
+        byte[] encryptedProfile = EncryptPersonProfile(vaultDataKey32, cleanHandle, normalizedProfile);
+
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE people
+            SET encrypted_profile = $profile,
+                include_in_reflection = $include
+            WHERE handle = $handle AND deleted_utc IS NULL;
+            """;
+        cmd.Parameters.AddWithValue("$profile", encryptedProfile);
+        cmd.Parameters.AddWithValue("$include", includeInReflection ? 1 : 0);
+        cmd.Parameters.AddWithValue("$handle", cleanHandle);
+        return cmd.ExecuteNonQuery() == 1;
+    }
+
+    public bool SetPersonIncludeInReflection(string handle, bool includeInReflection)
+    {
+        if (string.IsNullOrWhiteSpace(handle))
+            return false;
+
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE people
+            SET include_in_reflection = $include
+            WHERE handle = $handle AND deleted_utc IS NULL;
+            """;
+        cmd.Parameters.AddWithValue("$include", includeInReflection ? 1 : 0);
+        cmd.Parameters.AddWithValue("$handle", handle.Trim());
+        return cmd.ExecuteNonQuery() == 1;
+    }
+
+    public bool SoftDeletePerson(string handle)
+    {
+        if (string.IsNullOrWhiteSpace(handle))
+            return false;
+
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE people
+            SET deleted_utc = $now,
+                include_in_reflection = 0,
+                encrypted_profile = NULL
+            WHERE handle = $handle AND deleted_utc IS NULL;
+            """;
+        cmd.Parameters.AddWithValue("$now", FormatUtc(DateTimeOffset.UtcNow));
+        cmd.Parameters.AddWithValue("$handle", handle.Trim());
+        return cmd.ExecuteNonQuery() == 1;
+    }
+
+    public List<PersonRecord> GetPeople(ReadOnlySpan<byte> vaultDataKey32, bool includeDeleted = false)
+    {
+        var results = new List<PersonRecord>();
+        using var conn = _db.OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = includeDeleted
+            ? """
+              SELECT seq, handle, created_utc, deleted_utc, include_in_reflection, encrypted_profile
+              FROM people
+              ORDER BY seq ASC;
+              """
+            : """
+              SELECT seq, handle, created_utc, deleted_utc, include_in_reflection, encrypted_profile
+              FROM people
+              WHERE deleted_utc IS NULL
+              ORDER BY seq ASC;
+              """;
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            long seq = reader.GetInt64(0);
+            string handle = reader.GetString(1);
+            DateTimeOffset createdUtc = ParseUtc(reader.GetString(2));
+            DateTimeOffset? deletedUtc = reader.IsDBNull(3) ? null : ParseUtc(reader.GetString(3));
+            bool include = reader.GetInt64(4) != 0;
+            byte[]? encrypted = reader.IsDBNull(5) ? null : (byte[])reader[5];
+
+            DecryptedPersonProfile? profile = null;
+            if (deletedUtc is null && encrypted is not null)
+            {
+                using SecretBytes plain = VaultEnvelopeCrypto.Decrypt(vaultDataKey32, encrypted, $"person:{handle}");
+                profile = JsonSerializer.Deserialize<DecryptedPersonProfile>(plain.Span)
+                    ?? throw new CryptographicException($"Corrupted person profile for handle '{handle}'.");
+            }
+
+            results.Add(new PersonRecord(handle, seq, createdUtc, deletedUtc, include, profile));
+        }
+
+        return results;
+    }
+
+    public Dictionary<string, PersonRecord> GetPeopleMap(ReadOnlySpan<byte> vaultDataKey32)
+    {
+        var list = GetPeople(vaultDataKey32, includeDeleted: true);
+        var map = new Dictionary<string, PersonRecord>(list.Count, StringComparer.Ordinal);
+        foreach (var person in list)
+            map[person.Handle] = person;
+        return map;
+    }
+
+    private static byte[] EncryptPersonProfile(
+        ReadOnlySpan<byte> vaultDataKey32,
+        string handle,
+        DecryptedPersonProfile profile)
+    {
+        byte[] jsonBytes = JsonSerializer.SerializeToUtf8Bytes(profile);
+        try
+        {
+            return VaultEnvelopeCrypto.Encrypt(vaultDataKey32, jsonBytes, $"person:{handle}");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(jsonBytes);
+        }
     }
 
     public List<DecryptedEvaluationItem> GetDecryptedEvaluations(
@@ -435,11 +695,13 @@ public sealed class VaultRepository
         ReflectionSource source,
         string providerLabel,
         DecryptedReflectionPayload payload,
-        string? existingId = null)
+        string? existingId = null,
+        string scope = "global")
     {
         ArgumentNullException.ThrowIfNull(payload);
         string id = string.IsNullOrWhiteSpace(existingId) ? Guid.NewGuid().ToString("N") : existingId;
         string sourceText = source == ReflectionSource.InApp ? "in_app" : "imported";
+        string scopeText = string.Equals(scope, "person", StringComparison.OrdinalIgnoreCase) ? "person" : "global";
         byte[] jsonBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         byte[] encrypted;
         try
@@ -454,14 +716,15 @@ public sealed class VaultRepository
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO reflections (id, created_utc, period_start_utc, period_end_utc, source, provider_label, encrypted_payload)
-            VALUES ($id, $created, $start, $end, $source, $provider, $payload)
+            INSERT INTO reflections (id, created_utc, period_start_utc, period_end_utc, source, provider_label, encrypted_payload, scope)
+            VALUES ($id, $created, $start, $end, $source, $provider, $payload, $scope)
             ON CONFLICT(id) DO UPDATE SET
                 period_start_utc = excluded.period_start_utc,
                 period_end_utc = excluded.period_end_utc,
                 source = excluded.source,
                 provider_label = excluded.provider_label,
-                encrypted_payload = excluded.encrypted_payload;
+                encrypted_payload = excluded.encrypted_payload,
+                scope = excluded.scope;
             """;
         cmd.Parameters.AddWithValue("$id", id);
         cmd.Parameters.AddWithValue("$created", FormatUtc(DateTimeOffset.UtcNow));
@@ -470,6 +733,7 @@ public sealed class VaultRepository
         cmd.Parameters.AddWithValue("$source", sourceText);
         cmd.Parameters.AddWithValue("$provider", providerLabel ?? string.Empty);
         cmd.Parameters.AddWithValue("$payload", encrypted);
+        cmd.Parameters.AddWithValue("$scope", scopeText);
         cmd.ExecuteNonQuery();
         return id;
     }
@@ -480,7 +744,7 @@ public sealed class VaultRepository
         using var conn = _db.OpenConnection();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, created_utc, period_start_utc, period_end_utc, source, provider_label
+            SELECT id, created_utc, period_start_utc, period_end_utc, source, provider_label, scope
             FROM reflections
             ORDER BY created_utc DESC;
             """;
@@ -493,7 +757,8 @@ public sealed class VaultRepository
                 PeriodStartUtc: ParseUtc(reader.GetString(2)),
                 PeriodEndUtc: ParseUtc(reader.GetString(3)),
                 Source: reader.GetString(4) == "in_app" ? ReflectionSource.InApp : ReflectionSource.Imported,
-                ProviderLabel: reader.GetString(5)));
+                ProviderLabel: reader.GetString(5),
+                Scope: reader.IsDBNull(6) ? "global" : reader.GetString(6)));
         }
         return items;
     }
@@ -576,7 +841,7 @@ public sealed class VaultRepository
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, created_utc, sealed_blob, word_count, char_count, capture_duration_ms,
-                   eval_status, eval_attempts, eval_error, evaluated_utc
+                   eval_status, eval_attempts, eval_error, evaluated_utc, encrypted_meta
             FROM raw_entries
             WHERE eval_status = $status
             ORDER BY created_utc ASC;
@@ -605,7 +870,8 @@ public sealed class VaultRepository
         },
         EvalAttempts: reader.GetInt32(7),
         EvalError: reader.IsDBNull(8) ? null : reader.GetString(8),
-        EvaluatedUtc: reader.IsDBNull(9) ? null : ParseUtc(reader.GetString(9)));
+        EvaluatedUtc: reader.IsDBNull(9) ? null : ParseUtc(reader.GetString(9)),
+        EncryptedMeta: reader.FieldCount > 10 && !reader.IsDBNull(10) ? (byte[])reader[10] : null);
 
     private static (int WordCount, int CharCount) CountWordsAndChars(ReadOnlySpan<byte> utf8)
     {

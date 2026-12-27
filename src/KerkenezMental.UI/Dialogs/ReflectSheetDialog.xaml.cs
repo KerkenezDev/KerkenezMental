@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using KerkenezMental.Core.Models;
+using KerkenezMental.Core.Reflection;
 using KerkenezMental.UI.Localization;
 using KerkenezMental.UI.Services;
 using Microsoft.Win32;
@@ -14,6 +15,8 @@ public partial class ReflectSheetDialog : Window
     private readonly ReflectionProviderConfig? _provider;
     private readonly bool _importOnlyMode;
     private readonly Func<Task<bool>> _flushPendingEval;
+    private readonly string? _scopePersonHandle;
+    private readonly string? _scopePersonDisplay;
     private CancellationTokenSource? _runCts;
     private string? _lastGeneratedBundle;
     private bool _isRunning;
@@ -22,24 +25,44 @@ public partial class ReflectSheetDialog : Window
         AppContextState context,
         ReflectionProviderConfig? provider,
         bool importOnlyMode,
-        Func<Task<bool>> flushPendingEval)
+        Func<Task<bool>> flushPendingEval,
+        string? scopePersonHandle = null)
     {
         InitializeComponent();
         _context = context;
         _provider = provider;
         _importOnlyMode = importOnlyMode;
         _flushPendingEval = flushPendingEval;
+        _scopePersonHandle = string.IsNullOrWhiteSpace(scopePersonHandle) ? null : scopePersonHandle.Trim();
+
+        if (_scopePersonHandle is not null && _context.Session.IsUnlocked)
+        {
+            var peopleMap = _context.Session.GetPeopleMap();
+            _scopePersonDisplay = PersonHandleTranslator.TranslateHandlesToNames(
+                _scopePersonHandle, peopleMap, showNames: true, Strings.Get("Reflections.RemovedSuffix"));
+        }
 
         Title = Strings.Get("Sheet.Title");
-        TxtSheetTitle.Text = _provider is not null
-            ? $"{Strings.Get("Sheet.Title")} · {_provider.Name}"
-            : Strings.Get("Reflect.ExportOption");
-        TxtModeSubtitle.Text = _provider is not null
-            ? $"{_provider.Model} · Zero raw prose transmitted"
-            : "Self-contained mental-eval.v1 coded bundle + import round-trip";
+        if (_scopePersonDisplay is not null)
+        {
+            TxtSheetTitle.Text = _provider is not null
+                ? $"{Strings.Get("Sheet.Title")} · {_scopePersonDisplay} · {_provider.Name}"
+                : $"{Strings.Get("Reflect.ExportOption")} · {_scopePersonDisplay}";
+            TxtModeSubtitle.Text = Strings.Format("Sheet.PersonScopeSubtitle", _scopePersonHandle!);
+        }
+        else
+        {
+            TxtSheetTitle.Text = _provider is not null
+                ? $"{Strings.Get("Sheet.Title")} · {_provider.Name}"
+                : Strings.Get("Reflect.ExportOption");
+            TxtModeSubtitle.Text = _provider is not null
+                ? $"{_provider.Model} · Zero raw prose transmitted"
+                : "Self-contained mental-eval.v1 coded bundle + import round-trip";
+        }
 
         TxtPeriodLabel.Text = Strings.Get("Sheet.Period");
         TxtImportHeading.Text = Strings.Get("Sheet.ImportHeading");
+        TxtLocalRefTitle.Text = Strings.Get("Sheet.LocalRefTitle");
         BtnCopyBundle.Content = Strings.Get("Sheet.CopyBundle");
         BtnSaveMd.Content = Strings.Get("Sheet.SaveMd");
         BtnRetryFailed.Content = Strings.Get("Sheet.RetryFailed");
@@ -50,7 +73,7 @@ public partial class ReflectSheetDialog : Window
         CmbPeriod.Items.Add(Strings.Get("Sheet.Period60d"));
         CmbPeriod.Items.Add(Strings.Get("Sheet.Period90d"));
         CmbPeriod.Items.Add(Strings.Get("Sheet.PeriodCustom"));
-        CmbPeriod.SelectedIndex = 0;
+        CmbPeriod.SelectedIndex = _scopePersonHandle is null ? 0 : 1;
 
         DpStart.SelectedDate = DateTime.Today.AddDays(-30);
         DpEnd.SelectedDate = DateTime.Today;
@@ -93,13 +116,23 @@ public partial class ReflectSheetDialog : Window
             return;
 
         var (start, end) = GetSelectedRange();
-        var preview = _context.ReflectionService.ComputePeriodPreview(_context.Session, start, end);
-        TxtPreviewCounts.Text = Strings.Format("Sheet.Preview", preview.EvaluatedCount, preview.PendingCount, preview.FailedCount);
+        var preview = _context.ReflectionService.ComputePeriodPreview(_context.Session, start, end, _scopePersonHandle);
+        string previewText = Strings.Format("Sheet.Preview", preview.EvaluatedCount, preview.PendingCount, preview.FailedCount);
+        if (preview.ExcludedCount > 0)
+            previewText += $" · {Strings.Format("Sheet.ExcludedNote", preview.ExcludedCount)}";
+        TxtPreviewCounts.Text = previewText;
 
         if (preview.FailedCount > 0)
         {
             FailedWarningBanner.Visibility = Visibility.Visible;
+            BtnRetryFailed.Visibility = Visibility.Visible;
             TxtFailedWarning.Text = Strings.Format("Sheet.FailedWarning", preview.FailedCount);
+        }
+        else if (_scopePersonHandle is not null && preview.EvaluatedCount < 3)
+        {
+            FailedWarningBanner.Visibility = Visibility.Visible;
+            BtnRetryFailed.Visibility = Visibility.Collapsed;
+            TxtFailedWarning.Text = Strings.Format("Sheet.PersonScopeMinNudge", preview.EvaluatedCount, _scopePersonDisplay ?? _scopePersonHandle);
         }
         else
         {
@@ -124,9 +157,23 @@ public partial class ReflectSheetDialog : Window
     {
         var (start, end) = GetSelectedRange();
         var result = _context.ReflectionService.BuildExportBundle(
-            _context.Session, _context.ConfigStore, _context.Config, start, end, markEvaluated);
+            _context.Session, _context.ConfigStore, _context.Config, start, end, markEvaluated, _scopePersonHandle);
         _lastGeneratedBundle = result.BundleText;
         TxtBundle.Text = result.BundleText;
+
+        var handles = result.MentionedHandles ?? [];
+        if (handles.Count > 0 && _context.Session.IsUnlocked)
+        {
+            var peopleMap = _context.Session.GetPeopleMap();
+            string legend = PersonHandleTranslator.BuildPeopleLegend(
+                handles, peopleMap, showNames: true, Strings.Get("Reflections.RemovedSuffix"));
+            TxtLocalRefBody.Text = legend;
+            ExportReferenceCard.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ExportReferenceCard.Visibility = Visibility.Collapsed;
+        }
     }
 
     private async void BtnAction_Click(object sender, RoutedEventArgs e)
@@ -171,7 +218,8 @@ public partial class ReflectSheetDialog : Window
                 end,
                 _context.ReflectionClient,
                 onDelta: delta => Dispatcher.Invoke(() => TxtStreamOutput.AppendText(delta)),
-                cancellationToken: _runCts.Token);
+                cancellationToken: _runCts.Token,
+                scopePersonHandle: _scopePersonHandle);
 
             TxtFooterStatus.Text = Strings.Get("Sheet.Saved");
         }
@@ -211,7 +259,8 @@ public partial class ReflectSheetDialog : Window
                 text,
                 start,
                 end,
-                bundleText: _lastGeneratedBundle);
+                bundleText: _lastGeneratedBundle,
+                scopePersonHandle: _scopePersonHandle);
 
             TxtFooterStatus.Text = Strings.Get("Sheet.Saved");
             DialogResult = true;

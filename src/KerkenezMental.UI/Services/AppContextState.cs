@@ -2,6 +2,7 @@ using System.IO;
 using KerkenezMental.Core.Config;
 using KerkenezMental.Crypto;
 using KerkenezMental.Evaluation;
+using KerkenezMental.Evaluation.Contacts;
 using KerkenezMental.Evaluation.Reflection;
 using KerkenezMental.Storage;
 
@@ -31,6 +32,7 @@ public sealed class AppContextState : IDisposable
         BatchRunner = new BatchEvaluationRunner();
         ReflectionClient = new OpenAiReflectionClient();
         ReflectionService = new ReflectionService();
+        ConnectBridge = new KerkenezConnectBridgeService();
         ConsentGate = new WindowsHelloConsentGate();
 
         // Standard Mode unlocks smoothly; OpSec Mode stays locked until passphrase prompt.
@@ -60,6 +62,7 @@ public sealed class AppContextState : IDisposable
     public BatchEvaluationRunner BatchRunner { get; }
     public OpenAiReflectionClient ReflectionClient { get; }
     public ReflectionService ReflectionService { get; }
+    public KerkenezConnectBridgeService ConnectBridge { get; }
     public IUserConsentGate ConsentGate { get; }
 
     public DateTimeOffset LastActivityUtc { get; set; } = DateTimeOffset.UtcNow;
